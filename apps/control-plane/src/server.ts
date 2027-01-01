@@ -13,7 +13,7 @@ import { resolveUiAuth, type UiAuth, type UiAuthRequest } from "./auth.ts";
 import { HttpError } from "./errors.ts";
 import { createHostUiServer } from "./host-ui.ts";
 import { UpdateMonitor } from "./updates.ts";
-import { readPackageInfo } from "../../../packages/protocol/src/version.ts";
+import { readPackageInfo, sanitizeVersion } from "../../../packages/protocol/src/version.ts";
 import {
   INSTANCE_COOKIE,
   instanceCookie,
@@ -83,6 +83,17 @@ export function defaultHubStatePath(
 }
 
 const DASHBOARD_ROOT = resolveDashboardRoot();
+
+function readDashboardVersion(): string | undefined {
+  try {
+    const path = import.meta.url.endsWith(".ts")
+      ? resolve(DASHBOARD_ROOT, "../package.json")
+      : join(DASHBOARD_ROOT, "version.json");
+    return sanitizeVersion(JSON.parse(readFileSync(path, "utf8")).version);
+  } catch {
+    return undefined;
+  }
+}
 
 export interface ControllerServerOptions {
   host?: string;
@@ -180,6 +191,7 @@ export function createControllerServer(
   const controlPlane = options.controlPlane ?? new ControlPlane();
   const updates = options.updateMonitor ?? new UpdateMonitor({
     current: packageInfo.version,
+    uiCurrent: readDashboardVersion(),
     enabled: process.env.CLOUDAGENTFLEET_UPDATE_CHECK !== "0",
   });
   const hub = options.hub ?? new FleetHub({

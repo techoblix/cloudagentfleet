@@ -36,6 +36,8 @@ async function bundleCli(entryPoint, outfile, options = {}) {
 async function stageUi(distPublic) {
   const sourcePublic = join(root, "apps", "dashboard", "public");
   await mkdir(distPublic, { recursive: true });
+  const uiManifest = JSON.parse(await readFile(join(root, "apps/dashboard/package.json"), "utf8"));
+  await writeFile(join(distPublic, "version.json"), JSON.stringify({ version: uiManifest.version }));
   const entries = await readdir(sourcePublic, { withFileTypes: true });
   for (const entry of entries) {
     if (!entry.isFile()) continue;

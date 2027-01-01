@@ -3,11 +3,13 @@ import { compareVersions, fetchLatestVersion } from "../../../packages/protocol/
 
 const HUB_PACKAGE = "@cloudagentfleet/hub";
 const WORKER_PACKAGE = "@cloudagentfleet/worker";
+const UI_PACKAGE = "@cloudagentfleet/ui";
 const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
 
 export interface UpdateMonitorOptions {
   /** The running Hub's own version. */
   current: string;
+  uiCurrent?: string;
   fetchImpl?: typeof fetch;
   intervalMs?: number;
   /** Off for `CLOUDAGENTFLEET_UPDATE_CHECK=0`: nothing is fetched and no banner shows. */
@@ -18,7 +20,9 @@ export interface UpdateReport {
   enabled: boolean;
   checkedAt: string | null;
   hub: { current: string; latest: string | null; updateAvailable: boolean };
+  ui: { current: string | null; latest: string | null; updateAvailable: boolean };
   worker: { latest: string | null };
+  workers: { id: string; name: string; version: string | null; status: string; updateStatus: "unknown" | "outdated" | "current" | "ahead" }[];
   /** Workers that reported a version older than the newest release. */
   outdatedWorkers: { id: string; name: string; version: string }[];
 }
@@ -35,6 +39,7 @@ export class UpdateMonitor {
   private checkedAt: string | null = null;
   private latestHub: string | null = null;
   private latestWorker: string | null = null;
+  private latestUi: string | null = null;
 
   constructor(options: UpdateMonitorOptions) {
     this.options = options;
@@ -54,13 +59,15 @@ export class UpdateMonitor {
 
   /** Never throws; a failed lookup keeps the last answer. */
   async check(): Promise<void> {
-    const [hub, worker] = await Promise.all([
+    const [hub, worker, ui] = await Promise.all([
       fetchLatestVersion(HUB_PACKAGE, this.options.fetchImpl),
       fetchLatestVersion(WORKER_PACKAGE, this.options.fetchImpl),
+      fetchLatestVersion(UI_PACKAGE, this.options.fetchImpl),
     ]);
     this.latestHub = hub ?? this.latestHub;
     this.latestWorker = worker ?? this.latestWorker;
-    if (hub || worker) this.checkedAt = new Date().toISOString();
+    this.latestUi = ui ?? this.latestUi;
+    if (hub || worker || ui) this.checkedAt = new Date().toISOString();
   }
 
   report(nodes: readonly HostedNode[]): UpdateReport {
@@ -74,6 +81,17 @@ export class UpdateMonitor {
         updateAvailable: this.latestHub !== null && compareVersions(this.options.current, this.latestHub) < 0,
       },
       worker: { latest: latestWorker },
+      ui: {
+        current: this.options.uiCurrent ?? null,
+        latest: this.latestUi,
+        updateAvailable: !!this.options.uiCurrent && this.latestUi !== null && compareVersions(this.options.uiCurrent, this.latestUi) < 0,
+      },
+      workers: nodes.filter((node) => node.status !== "revoked").map((node) => ({
+        id: node.id, name: node.name, version: node.version ?? null, status: node.status,
+        updateStatus: !node.version || !latestWorker ? "unknown"
+          : compareVersions(node.version, latestWorker) < 0 ? "outdated"
+          : compareVersions(node.version, latestWorker) > 0 ? "ahead" : "current",
+      })),
       outdatedWorkers: latestWorker === null
         ? []
         : nodes

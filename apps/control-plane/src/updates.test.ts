@@ -33,6 +33,28 @@ test("the monitor reports a newer Hub and the Workers that are behind", async ()
   assert.equal(report.hub.latest, "0.4.0");
   assert.deepEqual(report.outdatedWorkers.map((worker) => worker.id), ["old"]);
   assert.ok(report.checkedAt);
+  assert.deepEqual(report.workers.map(({ id, updateStatus }) => ({ id, updateStatus })), [
+    { id: "old", updateStatus: "outdated" },
+    { id: "new", updateStatus: "current" },
+    { id: "unknown", updateStatus: "unknown" },
+  ]);
+});
+
+test("UI versions are checked independently; offline Workers and newer builds remain visible", async () => {
+  const monitor = new UpdateMonitor({
+    current: "0.5.2", uiCurrent: "0.4.0",
+    fetchImpl: registry({ "@cloudagentfleet/hub": "0.5.2", "@cloudagentfleet/ui": "0.5.2", "@cloudagentfleet/worker": "0.5.2" }) as typeof fetch,
+  });
+  const pending = monitor.report([node("offline", "0.4.0", "offline")]);
+  assert.equal(pending.workers[0]?.updateStatus, "unknown");
+  await monitor.check();
+  const report = monitor.report([node("offline", "0.4.0", "offline"), node("preview", "0.6.0")]);
+  assert.equal(report.hub.updateAvailable, false);
+  assert.equal(report.ui.updateAvailable, true);
+  assert.equal(report.ui.current, "0.4.0");
+  assert.equal(report.workers[0]?.status, "offline");
+  assert.equal(report.workers[0]?.updateStatus, "outdated");
+  assert.equal(report.workers[1]?.updateStatus, "ahead");
 });
 
 test("an unreachable registry reports nothing and keeps the last answer", async () => {

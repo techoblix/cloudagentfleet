@@ -254,3 +254,6 @@ kbd { display: inline-block; min-width: 18px; padding: 1px 5px; border: 1px soli
   .alert { align-items: flex-start; flex-wrap: wrap; }
   .alert .button { margin-left: 0; }
 }
+ .version-badge { font-size: 10px; color: #f6c56f; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
+ .fleet-updates { margin: 12px 20px; padding: 12px; border: 1px solid #555; border-radius: 6px; font-size: 12px; }
+ .fleet-updates summary { cursor: pointer; }

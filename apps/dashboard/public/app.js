@@ -602,17 +602,22 @@
     const updateNotice = (() => {
       if (!updates || !updates.enabled) return null;
       const behind = updates.outdatedWorkers || [];
-      if (!updates.hub.updateAvailable && behind.length === 0) return null;
+      const unknown = (updates.workers || []).filter((worker) => !worker.version);
+      if (!updates.hub.updateAvailable && !updates.ui?.updateAvailable && behind.length === 0 && unknown.length === 0) return null;
       const parts = [];
       if (updates.hub.updateAvailable) {
         parts.push(`Hub ${updates.hub.current} → ${updates.hub.latest}: run "npm i -g @cloudagentfleet/hub" on the Hub machine, then restart it.`);
       }
+      if (updates.ui?.updateAvailable) {
+        parts.push(`UI ${updates.ui.current} → ${updates.ui.latest}: update the Hub package to refresh its bundled UI, then restart the Hub and reload this page.`);
+      }
+      if (unknown.length) parts.push(`${unknown.length} Worker(s) do not report a version. Check their installation; run "cloudagentfleet update" on each machine.`);
       if (behind.length > 0) {
         const names = behind.slice(0, 3).map((worker) => `${worker.name} (${worker.version})`).join(", ");
         const more = behind.length > 3 ? ` and ${behind.length - 3} more` : "";
         parts.push(`${behind.length === 1 ? "Worker" : "Workers"} behind ${updates.worker.latest}: ${names}${more}. Run "cloudagentfleet update" there.`);
       }
-      const key = `${updates.hub.latest || ""}|${updates.worker.latest || ""}`;
+      const key = JSON.stringify([updates.hub, updates.ui, updates.workers, updates.worker.latest]);
       return key === updateDismissed ? null : { key, title: "Update available", detail: parts.join(" ") };
     })();
     const onlineCount = instances.filter((instance) => instance.status === "online").length;
@@ -788,6 +793,7 @@
                   const instanceSessions = sessionsByInstance.get(instance.id) || [];
                   const live = instanceSessions.filter((session) => !ENDED_STATUSES.has(session.status)).length;
                   const open = isMachineOpen(instance);
+                  const workerUpdate = (updates?.workers || []).find((worker) => worker.id === instance.nodeId);
                   return h(
                     "div",
                     { className: "instance-group", key: instance.id },
@@ -822,6 +828,10 @@
                         },
                         h(StatusDot, { status: instance.status }),
                         h("span", { className: "instance-card__copy" }, instance.label),
+                        workerUpdate && ["outdated", "unknown"].includes(workerUpdate.updateStatus) && h("span", {
+                          className: "version-badge",
+                          title: workerUpdate.version ? `Worker ${workerUpdate.version}; latest ${updates.worker.latest || "unknown"}` : "Worker version is not reported; check the installation",
+                        }, workerUpdate.updateStatus === "outdated" ? "Outdated" : workerUpdate.version ? "Update status unknown" : "Version unknown"),
                         live > 0 && h("span", { className: "instance-card__count", title: `${live} active` }, live),
                       ),
                     ),
@@ -859,6 +869,18 @@
       h(
         "main",
         { className: `main-content ${embeddedInstance ? "main-content--embedded" : ""}` },
+        updates && !embeddedInstance && h("details", { className: "fleet-updates" },
+          h("summary", null, "Fleet versions and updates"),
+          ...[["Hub", updates.hub], ["UI", updates.ui]].filter(([, item]) => item).map(([label, item]) => h("p", { key: label },
+            `${label}: ${item.current || "unknown"} · latest ${item.latest || "unknown"} · ${item.updateAvailable ? "Outdated" : !item.current || !item.latest ? "Update status unknown" : "No newer release found"}`)),
+          h("p", null, "Hub and bundled UI: run the following on the Hub machine, then restart the Hub and reload this page. A Hub restart currently drops jobs; wait for running jobs to finish first."),
+          h(CopyLine, { text: "npm install -g @cloudagentfleet/hub@latest" }),
+          ...(updates.workers || []).map((worker) => h("p", { key: worker.id },
+            `${worker.name} (${worker.id}) · ${worker.status} · ${worker.version || "version unknown"} · ${worker.updateStatus === "outdated" ? "Outdated" : worker.updateStatus === "current" ? "Up to date" : worker.updateStatus === "ahead" ? "Ahead of published release" : "Update status unknown"}`)),
+          h("p", null, `Latest Worker: ${updates.worker.latest || "unknown"}. Run this on each Worker machine; remote updates from the Hub are not yet supported. Offline Workers need to reconnect before their status can be verified.`),
+          h(CopyLine, { text: "cloudagentfleet update" }),
+          h("p", null, updates.enabled ? `Last successful registry lookup: ${updates.checkedAt ? new Date(updates.checkedAt).toLocaleString() : "not yet available"}` : "Update checks are disabled."),
+        ),
         updateNotice && h(
           "div",
           { className: "alert alert--info", role: "status" },
